@@ -129,3 +129,11 @@
   body.zen .focus-ring-wrap .focus-display{font-size:min(14vw,3.6rem);}
   .zen-exit{position:fixed;top:14px;left:14px;z-index:70;width:38px;height:38px;border-radius:50%;border:1px solid var(--rule);background:var(--paper-dark);color:var(--ink);cursor:pointer;display:grid;place-items:center;}
   .zen-btn{text-align:center;margin-top:8px;}
+
+  /* ===== ملخص الشهر في الإحصائيات ===== */
+  .ms-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 14px;}
+  .ms-nav select{flex:1;min-width:150px;padding:8px 10px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:var(--r-sm);font-size:.9rem;}
+  .ms-nav button:disabled{opacity:.4;cursor:not-allowed;}
+  .ms-row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:.84rem;padding:7px 0;border-bottom:1px solid var(--rule);color:var(--ink);}
+  .ms-row:last-of-type{border-bottom:none;}
+  .ms-row small{color:var(--ink-soft);white-space:nowrap;}
