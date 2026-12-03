@@ -352,7 +352,7 @@ function rvCardHtml(it, opt){
     ? `<div class="rv-actions rv-snooze"><span class="hint">أجّل إلى:</span><button class="ghost" onclick="rvPostpone('${it.id}',1)">غدًا</button><button class="ghost" onclick="rvPostpone('${it.id}',3)">بعد ٣ أيام</button><button class="ghost" onclick="rvPostpone('${it.id}',7)">بعد أسبوع</button></div>` : '';
   const tools = opt.compact ? '' : `<div class="rv-actions rv-tools"><button class="ghost" onclick="rvToggleView('${it.id}')">عرض الدروس</button><button class="ghost" onclick="rvToggleMore('${it.id}')">المزيد</button>${opt.extra || ''}</div>`;
   return `<div class="book-stat rv-card rv-${st}">
-    <div class="cb-row"><div class="sj-name" style="margin-bottom:0">${rvEsc(it.title)} <span class="rv-kind">وحدة</span></div><div class="cb-pct" style="font-size:1rem">${arabicNumeral(Math.min(it.step, len - 1) + (st === 'done' ? 0 : 1))}/${arabicNumeral(len)}</div></div>
+    <div class="cb-row"><div class="sj-name" style="margin-bottom:0">${rvEsc(it.title)}</div><div class="cb-pct" style="font-size:1rem">${arabicNumeral(Math.min(it.step, len - 1) + (st === 'done' ? 0 : 1))}/${arabicNumeral(len)}</div></div>
     <div class="cb-sub">${meta} · ${stepTxt}</div>
     <div class="rv-due rv-due-${st}">${due}</div>
     ${due_actions}${snooze}${tools}
@@ -391,7 +391,7 @@ function rvTodayHtml(items){
     <div class="hint" style="margin:0 0 14px">متقن: الموعد التالي في الجدول · متوسط: موعد أقرب (نصف الفترة) · ضعيف: مراجعة غدًا وتراجع خطوة.</div>`;
   if(over.length) h += `<div class="timeline-head"><h2>متأخرة</h2></div>` + over.map(i => rvCardHtml(i)).join('');
   if(now.length) h += `<div class="timeline-head" style="margin-top:18px"><h2>اليوم</h2></div>` + now.map(i => rvCardHtml(i)).join('');
-  if(!over.length && !now.length) h += `<div class="empty">لا مراجعات مستحقة اليوم. ${doneToday ? 'أحسنت، أنجزت مراجعات اليوم.' : 'أنشئ وحدة علمية من تبويب «الوحدات» وستظهر مراجعاتها هنا.'}</div>`;
+  if(!over.length && !now.length) h += `<div class="empty">لا مراجعات مستحقة اليوم. ${doneToday ? 'أحسنت، أنجزت مراجعات اليوم.' : 'أنشئ وحدة علمية وستظهر مراجعاتها هنا.'}${RV.units.length ? '' : '<br><br><button class="primary" onclick="rvDraftOpen()">+ وحدة جديدة</button>'}</div>`;
   return h;
 }
 function rvUpcomingHtml(items){
