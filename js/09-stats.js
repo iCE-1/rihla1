@@ -224,7 +224,8 @@ function renderStatsView(){
     ? `<div class="fc-next">${ic('flag', 14)} أقرب كتاب تنهيه: <b>${escapeHtml(firstEta.b.name)}</b>، بعد <b>${humanDays(firstEta.daysLeft)}</b> (${weekdayName(firstEta.eta)} ${pfDate(toDateStr(firstEta.eta))}).</div>`
     : '';
 
-  el.innerHTML = `
+  el.innerHTML = statsMonthHtml() + `
+    <div class="timeline-head" style="margin-top:12px"><h2>آخر الأيام</h2></div>
     <div class="stats-row" style="margin-bottom:22px">
       <div class="stat"><span class="num">${focusSessions.length}</span><span class="lbl">جلسات تركيز</span></div>
       <div class="stat"><span class="num">${focusLabel}</span><span class="lbl">وقت التركيز</span></div>
@@ -250,4 +251,153 @@ function renderStatsView(){
     ${nextHtml}
     ${booksHtml}
   `;
+}
+
+/* ============ ملخص الشهر: اختيار أي شهر وعرض حصيلته ============ */
+
+let statsMonthKey = null;          // null = الشهر الحالي
+let statsMonthMetric = 'lessons';
+
+function setStatsMonth(k){ statsMonthKey = k; renderStatsView(); }
+function setStatsMonthMetric(m){ statsMonthMetric = m; renderStatsView(); }
+function shiftStatsMonth(step){
+  const {keys, cur} = statsMonthKeys();
+  const i = keys.indexOf(statsMonthKey || cur);
+  const j = Math.max(0, Math.min(keys.length - 1, i + step));
+  if(j !== i) setStatsMonth(keys[j]);
+}
+
+function monthKeyOf(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+function prevMonthKey(key){ const [y, m] = key.split('-').map(Number); return monthKeyOf(new Date(y, m - 2, 1)); }
+function monthTitle(key){
+  const [y, m] = key.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('ar-u-nu-latn-ca-gregory', {month:'long', year:'numeric'});
+}
+// الأشهر التي فيها قيود + الشهر الحالي، من الأحدث إلى الأقدم
+function statsMonthKeys(){
+  const cur = monthKeyOf(new Date());
+  const set = new Set((entriesCache || []).map(e => String(e.entry_date || '').slice(0, 7)).filter(k => /^\d{4}-\d{2}$/.test(k)));
+  set.add(cur);
+  return {cur, keys: [...set].sort().reverse()};
+}
+
+function monthData(key){
+  const me = (entriesCache || []).filter(e => String(e.entry_date || '').slice(0, 7) === key);
+  const focus = me.filter(e => e.type === 'tarkiz');
+  return {
+    me,
+    lessons: lessonKeys(me).size,
+    days: new Set(me.map(e => e.entry_date)).size,
+    sessions: focus.length,
+    minutes: focus.reduce((s, e) => s + Math.max(0, Number(e.focus_minutes) || 0), 0),
+    reviews: me.filter(isReviewEntry).length
+  };
+}
+
+function monthTrend(now, before, unitFmt){
+  if(!before) return '';
+  const d = now - before;
+  if(d === 0) return '<span class="fc-trend">مثل الشهر الماضي</span>';
+  const txt = unitFmt ? unitFmt(Math.abs(d)) : arabicNumeral(Math.abs(d));
+  return `<span class="fc-trend ${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲ +' : '▼ −'}${txt} عن الشهر الماضي</span>`;
+}
+
+function statsMonthHtml(){
+  const {keys, cur} = statsMonthKeys();
+  if(!keys.includes(statsMonthKey)) statsMonthKey = null;
+  const key = statsMonthKey || cur;
+  const i = keys.indexOf(key);
+  const D = monthData(key);
+  const P = monthData(prevMonthKey(key));
+  const hasPrev = !!(P.lessons || P.minutes);
+
+  const nav = `<div class="ms-nav">
+      <button class="ghost" onclick="shiftStatsMonth(1)" ${i >= keys.length - 1 ? 'disabled' : ''}>الشهر السابق</button>
+      <select onchange="setStatsMonth(this.value)" aria-label="اختيار الشهر">
+        ${keys.map(k => `<option value="${k}" ${k === key ? 'selected' : ''}>${monthTitle(k)}</option>`).join('')}
+      </select>
+      <button class="ghost" onclick="shiftStatsMonth(-1)" ${i <= 0 ? 'disabled' : ''}>الشهر التالي</button>
+    </div>`;
+  const head = `<div class="timeline-head"><h2>ملخص الشهر</h2></div>${nav}`;
+  if(!D.me.length) return head + `<div class="empty" style="padding:22px 20px">لا قيود في ${monthTitle(key)}.</div>`;
+
+  // أيام الشهر
+  const [y, m] = key.split('-').map(Number);
+  const dim = new Date(y, m, 0).getDate();
+  const byDate = entriesByDate(D.me);
+  const days = Array.from({length: dim}, (_, k) => {
+    const ds = `${key}-${String(k + 1).padStart(2, '0')}`;
+    const list = byDate.get(ds) || [];
+    return {ds, d: k + 1, n: lessonsOnDate(byDate, ds),
+      m: list.filter(e => e.type === 'tarkiz').reduce((s, e) => s + Math.max(0, Number(e.focus_minutes) || 0), 0)};
+  });
+  const best = days.reduce((a, b) => b.n > a.n ? b : a, days[0]);
+  const goal = getDailyGoal();
+  const goalDays = goal ? days.filter(x => x.n >= goal).length : 0;
+  const vacDays = [...getVacations()].filter(d => d.startsWith(key + '-')).length;
+
+  // الكتب: دروس مختلفة ووقت تركيز لكل كتاب
+  const byBook = new Map();
+  const slot = id => { if(!byBook.has(id)) byBook.set(id, {lessons: new Set(), minutes: 0}); return byBook.get(id); };
+  const bookByName = new Map(booksCache.map(b => [normalizeLessonKey(b.name), b.id]));
+  D.me.forEach(e => {
+    const bid = e.book_id || findBookIdFromTags(e.tags);
+    if(e.type === 'tarkiz' && bid) slot(bid).minutes += Math.max(0, Number(e.focus_minutes) || 0);
+    if(isReviewEntry(e)) return;
+    if(e.book_id && e.lesson_number){ slot(e.book_id).lessons.add(e.lesson_number); return; }
+    splitTags(e.tags).forEach(tag => {
+      const mm = tag.match(/^درس\s*:\s*(.+?)\s*[—–-]\s*الدرس\s*(\d+)\s*$/);
+      const id = mm && bookByName.get(normalizeLessonKey(mm[1]));
+      if(id) slot(id).lessons.add(parseInt(mm[2]));
+    });
+  });
+  const rows = [...byBook.entries()]
+    .map(([id, v]) => ({b: booksCache.find(x => x.id === id), n: v.lessons.size, min: v.minutes}))
+    .filter(r => r.b && (r.n || r.min))
+    .sort((a, b) => b.n - a.n || b.min - a.min);
+  const booksHtml = rows.length ? `<div class="yr-h">الكتب في هذا الشهر</div>` + rows.map(r => {
+    const meta = [r.n ? `${arabicNumeral(r.n)} ${r.n === 1 ? lessonUnitWord(r.b, 1) : lessonUnitWord(r.b, 2)}` : '', r.min ? focusHoursLabel(r.min) : ''].filter(Boolean).join(' · ');
+    return `<div class="ms-row"><span>${escapeHtml(r.b.name)}</span><small>${meta}</small></div>`;
+  }).join('') : '';
+
+  // الرسم
+  const isMin = statsMonthMetric === 'minutes';
+  const chart = `<div class="tag-choices" style="margin:14px 0 8px">
+      <button class="${!isMin ? 'active' : ''}" onclick="setStatsMonthMetric('lessons')">الدروس</button>
+      <button class="${isMin ? 'active' : ''}" onclick="setStatsMonthMetric('minutes')">وقت التركيز (دقائق)</button>
+    </div>
+    ${svgBarChart({
+      values: days.map(x => isMin ? x.m : x.n),
+      labels: days.map(x => (x.d === 1 || x.d % 5 === 0) ? arabicNumeral(x.d) : ''),
+      tips: days.map(x => `${pfDate(x.ds)}: ${isMin ? focusHoursLabel(x.m) : x.n + ' ' + (x.n === 1 ? 'درس' : 'دروس')}`),
+      goal: isMin ? 0 : goal,
+      todayIdx: key === cur ? new Date().getDate() - 1 : -1
+    })}`;
+
+  const lines = [
+    best.n > 0 ? `أفضل يوم: <b>${pfDate(best.ds)}</b> (${arabicNumeral(best.n)} ${best.n === 1 ? 'درس' : 'دروس'}).` : '',
+    D.lessons && D.days ? `بمعدل <b>${arabicNumeral(Math.round(D.lessons / D.days * 10) / 10)}</b> درس في اليوم من أيام التسجيل.` : '',
+    D.reviews ? `قيود المراجعة: <b>${arabicNumeral(D.reviews)}</b>.` : '',
+    goal ? `أيام حققت فيها هدفك اليومي: <b>${arabicNumeral(goalDays)}</b>.` : '',
+    vacDays ? `أيام الإجازة: <b>${arabicNumeral(vacDays)}</b>.` : ''
+  ].filter(Boolean).map(t => `<div>${t}</div>`).join('');
+
+  return head + `
+    <div class="stats-row" style="margin-bottom:10px">
+      <div class="stat"><span class="num">${arabicNumeral(D.lessons)}</span><span class="lbl">دروس جديدة</span></div>
+      <div class="stat"><span class="num">${arabicNumeral(D.days)}</span><span class="lbl">أيام تسجيل</span></div>
+      <div class="stat"><span class="num">${arabicNumeral(D.sessions)}</span><span class="lbl">جلسات تركيز</span></div>
+      <div class="stat"><span class="num">${focusHoursLabel(D.minutes)}</span><span class="lbl">وقت التركيز</span></div>
+    </div>
+    ${hasPrev ? `<div class="week-cmp">${ic('calendar', 14)}<span>مقارنة بـ ${monthTitle(prevMonthKey(key))}:</span>${monthTrend(D.lessons, P.lessons)}<span class="lbl"> دروس</span>${monthTrend(D.minutes, P.minutes, focusHoursLabel)}</div>` : ''}
+    <div class="stat-line">${lines}</div>
+    ${chart}
+    ${booksHtml}
+    <div class="hint">يُحسب الدرس مرة واحدة في الشهر ولو تكرر في عدة جلسات، ولا تُحتسب الجلسات الموسومة «مراجعة» دروسًا جديدة.</div>
+    <div style="height:18px"></div>`;
+}
+
+function lessonUnitWord(b, n){
+  const page = lessonUnit(b) === 'صفحة';
+  return page ? (n === 1 ? 'صفحة' : 'صفحات') : (n === 1 ? 'درس' : 'دروس');
 }
