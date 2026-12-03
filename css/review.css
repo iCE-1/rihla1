@@ -5,7 +5,6 @@
 .rv-card.rv-overdue{border-right-color:var(--red);}
 .rv-card.rv-upcoming{border-right-color:var(--green);}
 .rv-card.rv-paused,.rv-card.rv-done{border-right-color:var(--ink-soft);opacity:.78;}
-.rv-kind{display:inline-block;font-family:'Tajawal',sans-serif;font-size:.66rem;color:var(--ink-soft);border:1px solid var(--rule);border-radius:999px;padding:0 8px;margin-inline-start:6px;vertical-align:middle;}
 .rv-due{font-size:.84rem;font-weight:700;margin-bottom:8px;}
 .rv-due-overdue{color:var(--red);}
 .rv-due-today{color:var(--gold);}
