@@ -1,0 +1,17 @@
+* Unmerged path index.html
+[1mdiff --git a/index.html b/index.html[m
+[1mindex 56f3ede..3e4f8aa 100644[m
+[1m--- a/index.html[m
+[1m+++ b/index.html[m
+[36m@@ -31,7 +31,11 @@[m
+ <script src="js/09-stats.js?v=2"></script>[m
+ <script src="js/10-backup.js?v=1"></script>[m
+ <script src="js/11-problem-tree.js?v=1"></script>[m
+[32m+[m[32m<<<<<<< HEAD[m
+ <script src="js/12-review.js?v=5"></script>[m
+[32m+[m[32m=======[m
+[32m+[m[32m<script src="js/12-review.js?v=4"></script>[m
+[32m+[m[32m>>>>>>> 02e4a1da1f8e67bfba330abaa9d3e437c918cfb7[m
+ <script src="js/99-main.js?v=1"></script>[m
+ [m
+ </body>[m
