@@ -4,6 +4,7 @@ const RV_SCHED_KEY = 'rihla_review_schedule';
 const RV_DEFAULT = [1, 3, 7, 14, 30, 60, 90];
 const RV_RES = {strong:'متقن', medium:'متوسط', weak:'ضعيف', postponed:'تأجيل'};
 const RV = {items:[], units:[], logs:[], loaded:false, missing:false, err:'', tab:'today', cal:null, calDay:null, view:null, more:null, snooze:null, draft:null};
+RV.undo = []; RV.allLogs = null;   // سجل التراجع عن تعديلات المراجعات + العنصر المعروض سجله كاملاً
 
 const RV_SQL = `-- 04-review.sql: شغّله في Supabase ← SQL Editor (آمن لإعادة التشغيل)
 create table if not exists review_units (
@@ -220,6 +221,162 @@ async function rvSaveEdit(id){
   try{ await rvPersist(Object.assign({}, it, {schedule:sched, step}), patch); rvToast('حُفظت المواعيد'); }catch(e){ rvFail(e); }
   rvRender();
 }
+/* ---------- التحكم بسجل المراجعات: حذف / تعديل / إضافة بتاريخ محدد / تراجع ---------- */
+
+// ترتيب السجل زمنياً: بتاريخ المراجعة ثم بوقت التسجيل
+function rvLogAsc(a, b){
+  if(a.reviewed_on !== b.reviewed_on) return a.reviewed_on < b.reviewed_on ? -1 : 1;
+  return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+}
+function rvItemLogs(id){ return RV.logs.filter(l => l.item_id === id).sort((a, b) => rvLogAsc(b, a)); }
+
+// يعيد بناء حالة العنصر (الخطوة والموعد القادم) بتطبيق المراجعات من البداية بالترتيب الزمني
+function rvReplay(it, logs){
+  const sch = it.schedule;
+  let step = 0, due = rvAdd(it.base, sch[0]), status = 'active';
+  const out = [];
+  logs.slice().sort(rvLogAsc).forEach(l => {
+    if(l.result === 'postponed'){
+      out.push({id:l.id, due_on:due, step, next_due:l.next_due});
+      if(l.next_due) due = l.next_due;
+      return;
+    }
+    const r = rvNext({schedule:sch, step}, l.result, l.reviewed_on);
+    out.push({id:l.id, due_on:due, step, next_due:r.due});
+    step = r.step; due = r.due; status = r.status;
+  });
+  return {step, due, status, out};
+}
+
+// يحفظ الحالة المعاد حسابها، ويُحدّث حقول المراجعات التي تغيّرت بسبب إعادة الترتيب
+async function rvResync(itemId){
+  const it = rvFind(itemId); if(!it) return;
+  const r = rvReplay(it, RV.logs.filter(l => l.item_id === itemId));
+  let status = r.status;
+  if(it.status === 'paused') status = 'paused';                       // الإيقاف اليدوي يبقى
+  else if(it.status === 'done' && it.due) status = 'done';            // الإنهاء اليدوي (له موعد محفوظ) يبقى
+  await rvPersist(it, {step:r.step, next_due:r.due, status});
+  for(const o of r.out){
+    const l = RV.logs.find(x => x.id === o.id); if(!l) continue;
+    if(l.due_on === o.due_on && l.step === o.step && l.next_due === o.next_due) continue;
+    const {data, error} = await sb.from('review_logs').update({due_on:o.due_on, step:o.step, next_due:o.next_due}).eq('id', o.id).select().single();
+    if(error) throw error;
+    Object.assign(l, data);
+  }
+}
+
+function rvLogsHtml(it){
+  const all = rvItemLogs(it.id), today = rvToday();
+  const show = RV.allLogs === it.id ? all : all.slice(0, 8);
+  const opts = sel => ['strong', 'medium', 'weak'].map(r => `<option value="${r}" ${sel === r ? 'selected' : ''}>${RV_RES[r]}</option>`).join('');
+  const rows = show.map(l => l.result === 'postponed'
+    ? `<div class="rv-logrow"><span class="rv-logdate">${pfDate(l.reviewed_on)}</span><span class="rv-res rv-res-postponed">تأجيل</span><button class="rv-x" title="حذف" onclick="rvLogDel('${l.id}')">✕</button></div>`
+    : `<div class="rv-logrow"><input type="date" class="rv-mini" value="${l.reviewed_on}" min="${it.base}" max="${today}" onchange="rvLogEdit('${l.id}',{reviewed_on:this.value})"><select class="rv-mini" onchange="rvLogEdit('${l.id}',{result:this.value})">${opts(l.result)}</select><button class="rv-x" title="حذف" onclick="rvLogDel('${l.id}')">✕</button></div>`).join('');
+  const more = all.length > 8 ? `<button class="ghost" onclick="rvToggleAllLogs('${it.id}')">${RV.allLogs === it.id ? 'عرض الأحدث فقط' : `عرض الكل (${arabicNumeral(all.length)})`}</button>` : '';
+  const undo = RV.undo.length ? `<button class="ghost" onclick="rvUndo()" title="Ctrl+Z">↶ تراجع عن آخر تعديل</button>` : '';
+  return `<div class="rv-ptitle">آخر المراجعات</div>
+    ${rows || '<div class="hint">لا مراجعات مسجّلة بعد.</div>'}
+    ${(more || undo) ? `<div class="rv-actions">${undo}${more}</div>` : ''}
+    <div class="rv-ptitle">إضافة مراجعة بتاريخ محدد</div>
+    <div class="rv-logrow"><input type="date" class="rv-mini" id="rvAddD-${it.id}" value="${today}" min="${it.base}" max="${today}"><select class="rv-mini" id="rvAddR-${it.id}">${opts('medium')}</select><button class="primary" onclick="rvLogAdd('${it.id}')">إضافة</button></div>
+    <div class="hint" style="margin-top:6px">حذف أي مراجعة أو تعديلها أو إضافة مراجعة يعيد حساب «موعد المراجعة القادمة» من السجل تلقائياً. التراجع بـ Ctrl+Z.</div>`;
+}
+function rvToggleAllLogs(id){ RV.allLogs = RV.allLogs === id ? null : id; rvRender(); }
+
+function rvValidDate(it, d){
+  if(!d){ rvToast('اختر تاريخاً', true); return false; }
+  if(d > rvToday()){ rvToast('لا يمكن تسجيل مراجعة بتاريخ مستقبلي', true); return false; }
+  if(d < it.base){ rvToast('التاريخ قبل إنشاء الوحدة (' + pfDate(it.base) + ')', true); return false; }
+  return true;
+}
+function rvAfterEdit(it, msg, canUndo){
+  const nxt = rvFind(it.id);
+  const text = msg + (nxt && nxt.due ? ` — المراجعة القادمة ${pfDate(nxt.due)}` : '');
+  if(canUndo) showToast(text, undefined, {label:'تراجع', onClick: rvUndo}); else rvToast(text);
+}
+
+async function rvLogAdd(itemId){
+  const it = rvFind(itemId); if(!it) return;
+  const d = document.getElementById('rvAddD-' + itemId).value, res = document.getElementById('rvAddR-' + itemId).value;
+  if(!rvValidDate(it, d)) return;
+  if(!['strong', 'medium', 'weak'].includes(res)) return;
+  try{
+    const {data, error} = await sb.from('review_logs').insert({item_id:itemId, reviewed_on:d, result:res}).select().single();
+    if(error) throw error;
+    RV.logs.push(data);
+    RV.undo.push({itemId, run: async () => {
+      const r = await sb.from('review_logs').delete().eq('id', data.id);
+      if(r.error) throw r.error;
+      RV.logs = RV.logs.filter(x => x.id !== data.id);
+    }});
+    await rvResync(itemId);
+    rvAfterEdit(it, 'أُضيفت المراجعة', true);
+  }catch(e){ rvFail(e); }
+  rvRender();
+}
+
+async function rvLogDel(logId){
+  const l = RV.logs.find(x => x.id === logId); if(!l) return;
+  const it = rvFind(l.item_id);
+  try{
+    const {error} = await sb.from('review_logs').delete().eq('id', logId);
+    if(error) throw error;
+    RV.logs = RV.logs.filter(x => x.id !== logId);
+    const row = Object.assign({}, l);
+    RV.undo.push({itemId:l.item_id, run: async () => {
+      const r = await sb.from('review_logs').insert(row).select().single();
+      if(r.error) throw r.error;
+      RV.logs.push(r.data);
+    }});
+    await rvResync(l.item_id);
+    if(it) rvAfterEdit(it, 'حُذفت المراجعة', true);
+  }catch(e){ rvFail(e); }
+  rvRender();
+}
+
+async function rvLogEdit(logId, patch){
+  const l = RV.logs.find(x => x.id === logId); if(!l) return;
+  const it = rvFind(l.item_id); if(!it) return;
+  if(patch.reviewed_on !== undefined && !rvValidDate(it, patch.reviewed_on)){ rvRender(); return; }
+  if(patch.result !== undefined && !['strong', 'medium', 'weak'].includes(patch.result)) return;
+  const before = {reviewed_on:l.reviewed_on, result:l.result};
+  if((patch.reviewed_on === undefined || patch.reviewed_on === before.reviewed_on) && (patch.result === undefined || patch.result === before.result)) return;
+  try{
+    const {data, error} = await sb.from('review_logs').update(patch).eq('id', logId).select().single();
+    if(error) throw error;
+    Object.assign(l, data);
+    RV.undo.push({itemId:l.item_id, run: async () => {
+      const r = await sb.from('review_logs').update(before).eq('id', logId).select().single();
+      if(r.error) throw r.error;
+      Object.assign(l, r.data);
+    }});
+    await rvResync(l.item_id);
+    rvAfterEdit(it, 'عُدّلت المراجعة', true);
+  }catch(e){ rvFail(e); }
+  rvRender();
+}
+
+async function rvUndo(){
+  const op = RV.undo.pop();
+  if(!op){ rvToast('لا يوجد ما يُتراجع عنه'); return; }
+  try{
+    await op.run();
+    await rvResync(op.itemId);
+    const it = rvFind(op.itemId);
+    if(it) rvAfterEdit(it, 'تم التراجع', false);
+  }catch(e){ rvFail(e); }
+  rvRender();
+}
+function rvKey(e){
+  if(!(e.ctrlKey || e.metaKey) || e.code !== 'KeyZ' || e.shiftKey || !RV.undo.length) return;
+  const v = document.getElementById('reviewView');
+  if(!v || v.offsetParent === null) return;                       // الصفحة غير ظاهرة
+  const t = e.target;
+  if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  e.preventDefault(); rvUndo();
+}
+document.addEventListener('keydown', rvKey);
+
 function rvToggleView(id){ RV.view = RV.view === id ? null : id; rvRender(); }
 function rvToggleMore(id){ RV.more = RV.more === id ? null : id; rvRender(); }
 
@@ -370,8 +527,6 @@ function rvViewHtml(it){
   return `<div class="rv-panel"><div class="rv-ptitle">دروس الوحدة</div>${rows || '<div class="hint">لا دروس.</div>'}</div>`;
 }
 function rvMoreHtml(it){
-  const logs = RV.logs.filter(l => l.item_id === it.id).slice(0, 8);
-  const logRows = logs.map(l => `<div class="rv-line"><span>${pfDate(l.reviewed_on)}</span><span class="rv-res rv-res-${l.result}">${RV_RES[l.result]}</span></div>`).join('');
   const resume = it.status !== 'active';
   return `<div class="rv-panel">
     <div class="rv-ptitle">تسجيل مراجعة الآن</div>
@@ -382,7 +537,7 @@ function rvMoreHtml(it){
     <div class="rv-actions"><button class="primary" onclick="rvSaveEdit('${it.id}')">حفظ التعديل</button>
       ${resume ? `<button class="ghost" onclick="rvSetStatus('${it.id}','active')">استئناف التكرار</button>` : `<button class="ghost" onclick="rvSetStatus('${it.id}','paused')">إيقاف مؤقت</button>`}
       ${it.status !== 'done' ? `<button class="ghost" onclick="rvSetStatus('${it.id}','done')">إنهاء التكرار</button>` : ''}</div>
-    ${logRows ? `<div class="rv-ptitle">آخر المراجعات</div>${logRows}` : ''}
+    ${rvLogsHtml(it)}
   </div>`;
 }
 
