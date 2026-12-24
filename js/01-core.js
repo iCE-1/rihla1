@@ -299,7 +299,7 @@ async function signOut(){
   renderAuth();
 }
 
-async function renderApp(){
+async function renderApp(){ if(typeof NB !== 'undefined'){ NB.cur = null; NB.books = null; NB.dirty.clear(); }
   await refreshBooksCache();
   const app = document.getElementById('app');
   app.innerHTML = `
@@ -331,7 +331,7 @@ async function renderApp(){
       <button class="tab-btn" id="tabPath" onclick="switchTab('path')">الطريق</button>
       <button class="tab-btn" id="tabFocus" onclick="switchTab('focus')">التركيز</button>
       <button class="tab-btn" id="tabReview" onclick="switchTab('review')">المراجعة</button>
-      <button class="tab-btn" id="tabStats" onclick="switchTab('stats')">الإحصائيات</button>
+      <button class="tab-btn" id="tabNotebooks" onclick="switchTab('notebooks')">دفاتري</button><button class="tab-btn" id="tabStats" onclick="switchTab('stats')">الإحصائيات</button>
       <button class="tab-btn" id="tabPtree" onclick="switchTab('ptree')">التشجير</button>
     </div>
 
@@ -340,7 +340,7 @@ async function renderApp(){
     <div id="focusView" style="display:none"></div>
     <div id="reviewView" style="display:none"></div>
     <div id="statsView" style="display:none"></div>
-    <div id="ptreeView" style="display:none"></div>
+    <div id="ptreeView" style="display:none"></div><div id="notebooksView" style="display:none"></div>
     <div id="profileView" style="display:none"></div>
   `;
 
@@ -353,7 +353,7 @@ async function renderApp(){
   renderProfileView();
   openProfile();
   const savedTab = localStorage.getItem(LAST_TAB_KEY);
-  if(['path','focus','review','stats','ptree','profile'].includes(savedTab)) switchTab(savedTab);
+  if(['path','focus','review','stats','ptree','notebooks','profile'].includes(savedTab)) switchTab(savedTab);
   else restoreScroll('daily');
 }
 
@@ -394,7 +394,7 @@ function switchTab(tab){
   saveScrollMap();
   if(document.body.classList.contains('zen')) toggleZen();
   if(tab==='path') currentSubjectId = null;
-  const tabs = {daily:['tabDaily','dailyView'], path:['tabPath','pathView'], focus:['tabFocus','focusView'], review:['tabReview','reviewView'], stats:['tabStats','statsView'], ptree:['tabPtree','ptreeView'], profile:['tabProfile','profileView']};
+  const tabs = {daily:['tabDaily','dailyView'], path:['tabPath','pathView'], focus:['tabFocus','focusView'], review:['tabReview','reviewView'], stats:['tabStats','statsView'], ptree:['tabPtree','ptreeView'], notebooks:['tabNotebooks','notebooksView'], profile:['tabProfile','profileView']};
   Object.entries(tabs).forEach(([k,[btn,view]])=>{
     document.getElementById(btn)?.classList.toggle('active', k===tab);
     document.getElementById(view).style.display = k===tab ? '' : 'none';
@@ -407,6 +407,6 @@ function switchTab(tab){
   if(tab==='stats') openStats();
   document.body.classList.toggle('wide-tab', tab==='ptree');
   if(tab==='ptree') openPtree();
-  if(tab==='profile') openProfile();
+  if(tab==='profile') openProfile(); if(tab==='notebooks') openNotebooks();
   restoreScroll(tab);
 }
