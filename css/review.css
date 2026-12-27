@@ -73,3 +73,11 @@ details.rv-set[open] summary{margin-bottom:10px;}
   .rv-snip{max-width:48%;}
   .rv-day{min-height:48px;font-size:.72rem;}
 }
+
+/* الوحدات حسب الكتب */
+details.rv-book{border:1px solid var(--rule);border-radius:8px;background:var(--paper-dark);padding:0 12px;margin-bottom:10px;}
+details.rv-book summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;cursor:pointer;padding:13px 0;}
+details.rv-book summary::before{content:'◂';color:var(--ink-soft);}
+details.rv-book[open] summary::before{content:'▾';}
+.rv-book-name{font-family:'Aref Ruqaa',serif;font-size:1.1rem;color:var(--green-deep);flex:1;}
+.rv-book-count{font-size:.76rem;color:var(--ink-soft);}

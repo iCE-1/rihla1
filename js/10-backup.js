@@ -49,7 +49,11 @@ async function exportBackup(){
       fetchAllRows('books', q => q.order('id')),
       fetchAllRows('entries', q => q.order('id'))
     ]);
-    const payload = {app:'rihla', version:1, exported_at:new Date().toISOString(), subjects, books, entries};
+    // جداول الدفاتر قد لا تكون أنشئت بعد
+    const optional = t => fetchAllRows(t, q => q.order('id')).catch(e => { if(/nb_/.test(e.message || '')) return []; throw e; });
+    if(typeof nbFlush === 'function') await nbFlush();
+    const [nb_notebooks, nb_pages] = await Promise.all([optional('nb_notebooks'), optional('nb_pages')]);
+    const payload = {app:'rihla', version:1, exported_at:new Date().toISOString(), subjects, books, entries, nb_notebooks, nb_pages};
     const blob = new Blob([JSON.stringify(payload, null, 1)], {type:'application/json'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -111,6 +115,9 @@ async function importBackup(input){
     await upsertChunks('subjects', subjectRows);
     await upsertChunks('books', data.books.map(b => ({...strip(b), subject_id: idMap.get(b.subject_id) || b.subject_id})));
     await upsertChunks('entries', data.entries.map(strip));
+    await upsertChunks('nb_notebooks', (data.nb_notebooks || []).map(strip));
+    await upsertChunks('nb_pages', (data.nb_pages || []).map(strip));
+    if(typeof NB !== 'undefined'){ NB.cur = null; NB.books = null; }
     await syncBooksUi();
     await loadEntries();
     showToast(`تم استيراد ${data.entries.length} قيد و${data.books.length} كتاب ✓`);

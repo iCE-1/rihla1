@@ -3,7 +3,7 @@
 const RV_SCHED_KEY = 'rihla_review_schedule';
 const RV_DEFAULT = [1, 3, 7, 14, 30, 60, 90];
 const RV_RES = {strong:'متقن', medium:'متوسط', weak:'ضعيف', postponed:'تأجيل'};
-const RV = {items:[], units:[], logs:[], loaded:false, missing:false, err:'', tab:'today', cal:null, calDay:null, view:null, more:null, snooze:null, draft:null};
+const RV = {items:[], units:[], logs:[], loaded:false, missing:false, err:'', tab:'units', cal:null, calDay:null, view:null, more:null, snooze:null, draft:null};
 RV.undo = []; RV.allLogs = null;   // سجل التراجع عن تعديلات المراجعات + العنصر المعروض سجله كاملاً
 
 const RV_SQL = `-- 04-review.sql: شغّله في Supabase ← SQL Editor (آمن لإعادة التشغيل)
@@ -601,12 +601,38 @@ function rvEditorHtml(){
     <div class="rv-actions" style="margin-top:12px"><button class="primary" onclick="rvSaveUnit()">${d.id ? 'حفظ التعديل' : 'إنشاء الوحدة'}</button><button class="ghost" onclick="rvDraftClose()">إلغاء</button></div>
   </div>`;
 }
+/* ---------- الوحدات مرتّبة حسب الكتب ---------- */
+const rvOpenBooks = new Set();
+function rvUnitBook(u){
+  const ids = [...new Set(u.unit.lessons.map(l => String(l.b)))];
+  return ids.length === 1 ? ids[0] : '';          // '' = وحدة من أكثر من كتاب (أو بلا دروس)
+}
+function rvBookToggle(id, open){ if(open) rvOpenBooks.add(id); else rvOpenBooks.delete(id); }
+function rvByBookHtml(units){
+  const groups = new Map();
+  units.forEach(u => { const k = rvUnitBook(u); if(!groups.has(k)) groups.set(k, []); groups.get(k).push(u); });
+  const order = new Map(booksCache.map((b, i) => [String(b.id), i]));
+  const rank = k => k === '' ? 1e9 : (order.has(k) ? order.get(k) : 1e8);
+  const today = rvToday();
+  const card = u => rvCardHtml(u, {extra:`<button class="ghost" onclick="rvDraftOpen('${u.unitId}')">تعديل الوحدة</button><button class="ghost" onclick="rvDeleteUnit('${u.unitId}')">حذف</button>`});
+  return [...groups.keys()].sort((a, b) => rank(a) - rank(b)).map(k => {
+    const list = groups.get(k);
+    const due = list.filter(u => ['overdue', 'today'].includes(rvState(u, today))).length;
+    const open = rvOpenBooks.has(k) || groups.size === 1;
+    return `<details class="rv-book" ${open ? 'open' : ''} ontoggle="rvBookToggle('${rvEsc(k)}', this.open)">
+      <summary><span class="rv-book-name">${k ? rvEsc(rvBookName(k)) : 'وحدات مشتركة'}</span>
+        <span class="rv-book-count">الوحدات: ${arabicNumeral(list.length)}</span>
+        ${due ? `<span class="rv-pill due">المستحقة: ${arabicNumeral(due)}</span>` : ''}</summary>
+      ${list.map(card).join('')}</details>`;
+  }).join('');
+}
+
 function rvUnitsHtml(items){
   const units = items.filter(i => i.kind === 'unit');
   let h = `<div class="timeline-head"><h2>الوحدات العلمية</h2><button class="primary" onclick="rvDraftOpen()">+ وحدة جديدة</button></div>
     <div class="hint" style="margin:-6px 0 12px">اجمع عدة دروس سبقت دراستها في باب أو فصل، لتتكرر مراجعتها كوحدة واحدة.</div>
     <div id="rvEditor">${rvEditorHtml()}</div>`;
-  h += units.map(u => rvCardHtml(u, {extra:`<button class="ghost" onclick="rvDraftOpen('${u.unitId}')">تعديل الوحدة</button><button class="ghost" onclick="rvDeleteUnit('${u.unitId}')">حذف</button>`})).join('');
+  h += rvByBookHtml(units);
   if(!units.length && !RV.draft) h += '<div class="empty">لا وحدات بعد.</div>';
   return h;
 }
@@ -676,7 +702,7 @@ function rvRender(){
   if(RV.err && !RV.loaded){ el.innerHTML = `<div class="timeline-head"><h2>المراجعة والتكرار</h2></div><div class="empty">تعذّر التحميل: ${rvEsc(RV.err)}<br><br><button class="ghost" onclick="openReview()">أعد المحاولة</button></div>`; return; }
   const items = rvItems(), today = rvToday();
   const dueN = items.filter(i => ['overdue', 'today'].includes(rvState(i, today))).length;
-  const tabs = [['today', 'اليوم' + (dueN ? ` (${arabicNumeral(dueN)})` : '')], ['upcoming', 'القادمة'], ['units', 'الوحدات'], ['cal', 'التقويم'], ['stats', 'الإحصائيات']];
+  const tabs = [['units', 'الكتب'], ['today', 'اليوم' + (dueN ? ` (${arabicNumeral(dueN)})` : '')], ['upcoming', 'القادمة'], ['cal', 'التقويم'], ['stats', 'الإحصائيات']];
   const body = RV.tab === 'upcoming' ? rvUpcomingHtml(items) : RV.tab === 'units' ? rvUnitsHtml(items) : RV.tab === 'cal' ? rvCalendarHtml(items) : RV.tab === 'stats' ? rvStatsHtml(items) : rvTodayHtml(items);
   el.innerHTML = `<div class="timeline-head"><h2>المراجعة والتكرار</h2></div>
     <div class="tag-choices rv-subnav">${tabs.map(([k, l]) => `<button class="${RV.tab === k ? 'active' : ''}" onclick="rvSetTab('${k}')">${l}</button>`).join('')}</div>
