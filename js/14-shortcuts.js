@@ -1,8 +1,7 @@
-/* 14-shortcut.js — تشغيل المؤقت الحر من الرابط: ?timer=free أو ?timer=free&minutes=30 */
+/* 14-shortcut.js — تشغيل ساعة التوقف من الرابط: ?timer=stopwatch */
 (function(){
   const params = new URLSearchParams(location.search);
-  if(params.get('timer') !== 'free') return;
-  const minutes = parseInt(params.get('minutes'), 10);
+  if(params.get('timer') !== 'stopwatch') return;
   let tries = 0, opened = false;
 
   const wait = setInterval(() => {
@@ -26,16 +25,8 @@
       renderFocusView();
       return;
     }
-    timerMode = 'free';
+    timerMode = 'stopwatch';
     renderFocusView();
-    if(minutes > 0){
-      const input = document.getElementById('freeMinutes');
-      if(input){ input.value = minutes; }
-    }
-    startTimer();
-    // الآيفون لا يسمح بالصوت قبل لمسة
-    document.addEventListener('pointerdown', () => {
-      try{ getAudioCtx().resume(); }catch(e){}
-    }, {once:true});
+    startStopwatch();
   }, 250);
 })();
